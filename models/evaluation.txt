@@ -1,0 +1,15 @@
+Accuracy: 0.9744
+              precision    recall  f1-score   support
+
+  stationary       1.00      1.00      1.00        13
+      moving       0.93      1.00      0.96        13
+     shaking       1.00      0.92      0.96        13
+
+    accuracy                           0.97        39
+   macro avg       0.98      0.97      0.97        39
+weighted avg       0.98      0.97      0.97        39
+
+Confusion matrix (stationary, moving, shaking):
+[[13  0  0]
+ [ 0 13  0]
+ [ 0  1 12]]

@@ -1,0 +1,5 @@
+.git
+**/.pio
+**/.venv
+**/__pycache__
+**/secrets.h

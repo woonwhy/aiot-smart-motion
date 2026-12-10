@@ -1,0 +1,14 @@
+services:
+  ai:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: aiot-motion-ai
+    working_dir: /app/ai
+    volumes:
+      - ./ai:/app/ai
+      - ./dataset:/app/dataset
+      - ./models:/app/models
+    stdin_open: true
+    tty: true
+    command: sleep infinity
