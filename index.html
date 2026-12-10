@@ -1,6 +1,1129 @@
-<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AIoT Lab | Smart Motion</title><link rel="stylesheet" href="style.css"><script defer src="https://cdn.jsdelivr.net/npm/mqtt@5.10.4/dist/mqtt.min.js"></script><script defer src="script.js"></script></head><body><aside><a class="logo" href="#home">◈ AIoT<span>LAB / CN466</span></a><nav><a href="#home">ภาพรวม</a><a href="#intro">01 · รู้จัก AIoT</a><a href="#hardware">02 · ฮาร์ดแวร์</a><a href="#mqtt">03 · MQTT</a><a href="#training">04 · ฝึก AI</a><a href="#dashboard">05 · Live Dashboard</a><a href="#source">06 · Source code</a><a href="#review">07 · พัฒนาด้วย AI</a></nav></aside><main><section id="home" class="hero"><div class="eyebrow">CN466 PROJECT / LEARN BY DOING</div><h1>Smart Motion<br><em>Detection.</em></h1><p>เรียนรู้การนำ Internet of Things มาประยุกต์ร่วมกับ Machine Learning ผ่านการจำแนกการเคลื่อนไหวด้วยบอร์ด Cucumber</p><a class="btn" href="#intro">เริ่มบทเรียน →</a> <a class="btn secondary" href="#dashboard">ทดลอง Dashboard</a><div class="tags">Cucumber RS · MPU6050 · MQTT · Python · Random Forest</div></section><section id="intro"><small>LESSON 01</small><h2>AIoT คืออะไร?</h2><p>IoT เชื่อมต่ออุปกรณ์และส่งข้อมูลผ่านเครือข่าย ส่วน AI เรียนรู้รูปแบบข้อมูลเพื่อทำนายผล เมื่อรวมกันเป็น AIoT เราสามารถใช้ข้อมูลจากเซนเซอร์เพื่อจำแนกการเคลื่อนไหวได้</p><div class="flow"><b>Cucumber + MPU6050</b><span>→</span><b>MQTT Broker</b><span>→</span><b>Python AI</b><span>→</span><b>Web UI</b></div><p>เป้าหมาย: จำแนก 3 สถานะ ได้แก่ อยู่นิ่ง เคลื่อนไหว และสั่นแรง โดยไม่ใช้เพียงเงื่อนไข threshold ในระบบจริง</p><details><summary>คำถามทบทวน: MQTT มีหน้าที่อะไร?</summary>เป็นช่องทางรับส่งข้อมูลระหว่างบอร์ด โปรแกรม AI และหน้าเว็บ ไม่ใช่โมเดล AI</details></section><section id="hardware"><small>LESSON 02</small><h2>เตรียมบอร์ดและอ่านเซนเซอร์</h2><p>ใช้ Cucumber RS/RIS (ESP32-S2) ที่มี MPU6050 บนบอร์ด: SDA GPIO41, SCL GPIO40, address 0x68 หากใช้รุ่นอื่นให้ตรวจสอบ pinout ก่อน</p><ol><li>ติดตั้ง VS Code และ PlatformIO</li><li>เปิดโฟลเดอร์ firmware แล้วคัดลอก include/secrets.example.h เป็น include/secrets.h</li><li>กรอก Wi-Fi และตั้ง TOPIC_BASE เฉพาะของตนเอง</li><li>เสียบสาย USB ช่อง Debug แล้ว Upload และเปิด Serial Monitor 115200</li></ol><p>ค่าความเร่ง ax, ay, az มีหน่วย m/s² และค่าการหมุน gx, gy, gz มีหน่วย rad/s เมื่อวางนิ่งยังมีแรงโน้มถ่วงประมาณ 9.81 m/s²</p><pre data-code="firmware/src/main.cpp">กำลังโหลดโค้ด...</pre></section><section id="mqtt"><small>LESSON 03</small><h2>ส่งข้อมูลผ่าน MQTT</h2><p>บอร์ด Publish ข้อมูล JSON ไปที่ topic ลงท้าย /sensor และ Python Subscribe ข้อมูลเพื่อนำมาวิเคราะห์ จากนั้น Publish ผลไปที่ /prediction เว็บไซต์รับทั้งสอง topic ผ่าน WSS</p><pre>{"ax":0.12,"ay":0.08,"az":9.81,"gx":0.01,"gy":0.02,"gz":0.01,"seq":1}</pre><p>Broker ทดลอง: test.mosquitto.org TCP 1883 สำหรับบอร์ด/PC และ WSS 8081 สำหรับเว็บ ห้ามส่งข้อมูลส่วนตัวหรือรหัสผ่านผ่าน broker สาธารณะ</p></section><section id="training"><small>LESSON 04</small><h2>เก็บข้อมูลและฝึก Random Forest</h2><p>เก็บข้อมูลทีละรอบสำหรับแต่ละท่าทาง ใช้หน้าต่างข้อมูล 20 ตัวอย่าง (ประมาณ 2 วินาที) คำนวณ mean, standard deviation และ range ของทั้ง 6 แกน แล้วฝึก Random Forest แบ่งชุดทดสอบตามรอบเก็บข้อมูลเพื่อป้องกันข้อมูลรั่วไหล</p><pre>cd ai
-python -m pip install -r requirements.txt
-python collect_data.py --label stationary --seconds 30 --topic YOUR_TOPIC
-python collect_data.py --label moving --seconds 30 --topic YOUR_TOPIC
-python collect_data.py --label shaking --seconds 30 --topic YOUR_TOPIC</pre><p>ทำซ้ำอย่างน้อย 5 รอบต่อสถานะ โดยใช้ความเร็วและทิศทางหลากหลาย จากนั้นรัน:</p><pre>python train_model.py
-python predict.py --topic YOUR_TOPIC</pre><p>ตรวจ Accuracy, classification report และ confusion matrix จากข้อมูลทดสอบจริง ค่า confidence คือสัดส่วนเสียงโหวตของโมเดล ไม่ใช่การรับประกันความถูกต้อง</p><pre data-code="ai/train_model.py">กำลังโหลดโค้ด...</pre></section><section id="dashboard"><small>LESSON 05 / INTERACTIVE LAB</small><h2>Live Motion Dashboard</h2><div class="panel"><div class="toolbar"><button id="demo">Demo mode</button><button id="live" class="secondary">Connect live</button><button id="stop" class="secondary">Stop</button><span id="status" role="status">DEMO · ข้อมูลจำลอง</span></div><label for="topic">MQTT topic base (ต้องตรงกับบอร์ดและ Python)</label><input id="topic" value="cn466/your-unique-id/motion" autocomplete="off"><div id="demoControls" class="toolbar"><button data-motion="stationary">อยู่นิ่ง</button><button data-motion="moving">เคลื่อนไหว</button><button data-motion="shaking">สั่นแรง</button></div><div class="metrics"><div>X AXIS<strong id="ax">—</strong>m/s²</div><div>Y AXIS<strong id="ay">—</strong>m/s²</div><div>Z AXIS<strong id="az">—</strong>m/s²</div></div><div class="chart"><div class="legend">● X <span>● Y</span> <i>● Z</i></div><canvas id="graph" width="800" height="240" aria-label="กราฟความเร่งสามแกน"></canvas></div><div class="prediction"><small>AI PREDICTION</small><h3 id="prediction">—</h3><p id="confidence">—</p><progress id="bar" max="100" value="0"></progress></div><p id="note">Demo เป็นข้อมูลและผลจำลอง ไม่ได้รันโมเดลจริง</p></div></section><section id="source"><small>LESSON 06</small><h2>Source code &amp; เอกสาร</h2><div class="links"><a href="README.md">คู่มือติดตั้ง README ↗</a><a href="firmware/src/main.cpp">Cucumber firmware ↗</a><a href="firmware/platformio.ini">PlatformIO config ↗</a><a href="ai/collect_data.py">เก็บ Dataset ↗</a><a href="ai/train_model.py">Train model ↗</a><a href="ai/predict.py">Live prediction ↗</a><a href="docs/ai-development.md">บันทึกการใช้ AI ↗</a><a href="docs/demo-checklist.md">คู่มือทดสอบและอัดคลิป ↗</a></div></section><section id="review"><small>LESSON 07</small><h2>การพัฒนาและตรวจงานกับ AI</h2><p>เริ่มจากนำโจทย์อาจารย์มาวิเคราะห์กับ ChatGPT เลือกหัวข้อ ออกแบบ architecture ให้ AI ช่วยเขียนโค้ด แล้วตรวจสอบทีละส่วนโดยใช้ Serial Monitor, MQTT และผลประเมินโมเดลจริง</p><p>บันทึก Prompt, ผลที่ AI สร้าง, ปัญหาที่พบ และผลทดสอบจริงใน <a href="docs/ai-development.md">AI development log</a> ไม่ควรอ้างผลที่ยังไม่ได้ทดลอง</p><h3>เอกสารอ้างอิง</h3><p><a href="https://vsupacha.github.io/aiot-for-beginners/">ตัวอย่างที่อาจารย์กำหนด</a> · <a href="https://www.youtube.com/watch?v=xpljYsIEYEk">คลิปตัวอย่าง</a> · <a href="https://test.mosquitto.org/">Mosquitto</a> · <a href="https://scikit-learn.org/stable/modules/ensemble.html#forest">Scikit-learn</a> · <a href="https://docs.platformio.org/">PlatformIO</a></p></section><footer>CN466 / AIoT Smart Motion Detection · Educational project</footer></main></body></html>
+<!DOCTYPE html>
+<html lang="th">
+ <head>
+  <meta charset="utf-8"/>
+  <meta content="width=device-width,initial-scale=1" name="viewport"/>
+  <title>
+   AIoT Lab | Smart Motion
+  </title>
+  <link href="style.css" rel="stylesheet"/>
+  <script defer="" src="https://cdn.jsdelivr.net/npm/mqtt@5.10.4/dist/mqtt.min.js">
+  </script>
+  <script defer="" src="script.js">
+  </script>
+ </head>
+ <body>
+  <aside>
+   <a class="logo" href="#home">
+    ◈ AIoT
+    <span>
+     LAB / CN466
+    </span>
+   </a>
+   <nav>
+    <a href="#home">
+     ภาพรวม
+    </a>
+    <a href="#intro">
+     01 · รู้จัก AIoT
+    </a>
+    <a href="#hardware">
+     02 · ฮาร์ดแวร์
+    </a>
+    <a href="#mqtt">
+     03 · MQTT
+    </a>
+    <a href="#training">
+     04 · ฝึก AI
+    </a>
+    <a href="#dashboard">
+     05 · Live Dashboard
+    </a>
+    <a href="#source">
+     06 · Source code
+    </a>
+    <a href="#review">
+     07 · พัฒนาด้วย AI
+    </a>
+   </nav>
+  </aside>
+  <main>
+   <section class="hero" id="home">
+    <div class="eyebrow">
+     CN466 PROJECT / LEARN BY DOING
+    </div>
+    <h1>
+     Smart Motion
+     <br/>
+     <em>
+      Detection.
+     </em>
+    </h1>
+    <p>
+     เรียนรู้การนำ Internet of Things มาประยุกต์ร่วมกับ Machine Learning ผ่านการจำแนกการเคลื่อนไหวด้วยบอร์ด Cucumber โดยใช้ USB Serial, Docker และ MQTT
+    </p>
+    <a class="btn" href="#intro">
+     เริ่มบทเรียน →
+    </a>
+    <a class="btn secondary" href="#dashboard">
+     ทดลอง Dashboard
+    </a>
+    <div class="tags">
+     Cucumber · MPU6050 · USB Serial · Docker · Random Forest · HiveMQ
+    </div>
+   </section>
+   <section id="intro">
+    <small>
+     LESSON 01
+    </small>
+    <h2>
+     AIoT คืออะไร?
+    </h2>
+    <p>
+     AIoT คือการนำ AI (ปัญญาประดิษฐ์) มารวมกับ IoT (การเชื่อมต่ออุปกรณ์ผ่านเครือข่าย) เช่น อุปกรณ์ที่ตรวจจับได้ว่ากำลังอยู่นิ่ง เคลื่อนไหว หรือสั่นแรง แล้วส่งผลไปแสดงบนเว็บไซต์
+    </p>
+    <div class="flow">
+     <b>
+      Cucumber + MPU6050
+     </b>
+     <span>
+      →
+     </span>
+     <b>
+      USB Serial
+     </b>
+     <span>
+      →
+     </span>
+     <b>
+      Python / Docker
+     </b>
+     <span>
+      →
+     </span>
+     <b>
+      HiveMQ
+     </b>
+     <span>
+      →
+     </span>
+     <b>
+      Web UI
+     </b>
+    </div>
+    <h3>
+     แต่ละส่วนทำหน้าที่อะไร?
+    </h3>
+    <ol>
+     <li>
+      <strong>
+       Cucumber:
+      </strong>
+      อ่านค่าการเคลื่อนไหวจากเซนเซอร์ MPU6050
+     </li>
+     <li>
+      <strong>
+       USB Serial:
+      </strong>
+      ส่งตัวเลขจากบอร์ดไปยังคอมพิวเตอร์ผ่านสาย USB
+     </li>
+     <li>
+      <strong>
+       Python และ Random Forest:
+      </strong>
+      วิเคราะห์ตัวเลขและจำแนกท่าทาง โดยรันใน Docker
+     </li>
+     <li>
+      <strong>
+       HiveMQ:
+      </strong>
+      เป็นตัวกลางส่งข้อมูลและผล AI ผ่านอินเทอร์เน็ต
+     </li>
+     <li>
+      <strong>
+       GitHub Pages:
+      </strong>
+      แสดงกราฟและผลการทำนายบนเว็บ
+     </li>
+    </ol>
+    <p>
+     ผู้ที่ยังไม่มีบอร์ดสามารถทดลอง Demo mode ใน Lesson 05 ได้ก่อน ส่วนผู้ที่ต้องการสร้างระบบจริงให้ทำ Lesson 02–04 ตามลำดับ
+    </p>
+   </section>
+   <section id="hardware">
+    <small>
+     LESSON 02
+    </small>
+    <h2>
+     เตรียมบอร์ดและอ่านเซนเซอร์
+    </h2>
+    <p>
+     MPU6050 เป็นเซนเซอร์วัดความเร่ง (accelerometer) และความเร็วเชิงมุม (gyroscope) อย่างละ 3 แกน จึงช่วยให้เราสังเกตได้ว่าบอร์ดกำลังขยับหรือหมุนอย่างไร
+    </p>
+    <p>
+     อุปกรณ์ที่ต้องมี: บอร์ด Cucumber ESP32-S2, สาย USB ที่ส่งข้อมูลได้, คอมพิวเตอร์, VS Code พร้อม PlatformIO และ Docker Desktop สำหรับบทถัดไป ตัวอย่างคำสั่งในเว็บนี้ใช้ macOS
+    </p>
+    <h3>
+     1. เตรียม Firmware
+    </h3>
+    <p>
+     เปิดโฟลเดอร์ firmware ใน VS Code สร้างหรือแก้ไฟล์
+     <code>
+      platformio.ini
+     </code>
+     ตามด้านล่าง เพื่อกำหนดชนิดบอร์ดและไลบรารี
+    </p>
+    <pre><code>[env:cucumber_rs]
+platform = espressif32
+board = esp32-s2-saola-1
+framework = arduino
+monitor_speed = 115200
+lib_deps =
+  adafruit/Adafruit MPU6050
+  adafruit/Adafruit Unified Sensor
+  knolleary/PubSubClient</code></pre>
+    <p>
+     นำโค้ดนี้ไปใส่ใน
+     <code>
+      firmware/src/main.cpp
+     </code>
+     โค้ดเริ่มต้นการสื่อสาร I2C ผ่าน GPIO41/40 อ่านเซนเซอร์ แล้วส่งข้อมูล JSON ทุกประมาณ 100 มิลลิวินาที
+    </p>
+    <pre><code>#include &lt;Arduino.h&gt;
+#include &lt;Wire.h&gt;
+#include &lt;Adafruit_MPU6050.h&gt;
+#include &lt;Adafruit_Sensor.h&gt;
+
+Adafruit_MPU6050 mpu;
+
+unsigned long lastSample = 0;
+unsigned long seq = 0;
+
+void setup() {
+  Serial.begin(115200);
+  Wire.begin(41, 40);
+
+  if (!mpu.begin(0x68, &amp;Wire)) {
+    Serial.println("MPU6050 not found");
+    while (true) delay(1000);
+  }
+
+  mpu.setAccelerometerRange(MPU6050_RANGE_8_G);
+  mpu.setGyroRange(MPU6050_RANGE_500_DEG);
+  mpu.setFilterBandwidth(MPU6050_BAND_21_HZ);
+
+  Serial.println("MPU6050 connected");
+  Serial.println("USB Serial mode ready");
+}
+
+void loop() {
+  unsigned long now = millis();
+
+  if (now - lastSample &lt; 100) return;
+  lastSample = now;
+
+  sensors_event_t a, g, t;
+  mpu.getEvent(&amp;a, &amp;g, &amp;t);
+
+  char msg[256];
+
+  snprintf(
+    msg, sizeof(msg),
+    "{\"ax\":%.4f,\"ay\":%.4f,\"az\":%.4f,"
+    "\"gx\":%.4f,\"gy\":%.4f,\"gz\":%.4f,"
+    "\"seq\":%lu}",
+    a.acceleration.x,
+    a.acceleration.y,
+    a.acceleration.z,
+    g.gyro.x,
+    g.gyro.y,
+    g.gyro.z,
+    seq++
+  );
+
+  Serial.println(msg);
+}</code></pre>
+    <h3>
+     2. อัปโหลดและตรวจสอบ
+    </h3>
+    <p>
+     จากโฟลเดอร์หลักของโปรเจกต์ เปิด Terminal แล้วใช้คำสั่งต่อไปนี้ หรือใช้ปุ่ม Build, Upload และ Monitor ใน PlatformIO
+    </p>
+    <pre><code>cd firmware
+~/.platformio/penv/bin/pio run
+~/.platformio/penv/bin/pio run -t upload
+~/.platformio/penv/bin/pio device monitor --baud 115200</code></pre>
+    <p>
+     หากสำเร็จจะเห็นข้อมูลลักษณะนี้ (ตัวเลขเป็นเพียงตัวอย่าง):
+    </p>
+    <p>
+     <code>
+      {"ax":0.12,"ay":0.08,"az":9.81,"gx":0.01,"gy":0.02,"gz":0.01,"seq":1}
+     </code>
+    </p>
+    <p>
+     ax, ay, az คือความเร่งหน่วย m/s² ส่วน gx, gy, gz คือความเร็วเชิงมุมหน่วย rad/s และ seq คือลำดับข้อมูล เมื่อวางบอร์ดนิ่งยังตรวจพบแรงโน้มถ่วงได้ กด Ctrl+C เพื่อปิด Monitor แล้วใช้
+     <code>
+      cd ..
+     </code>
+     กลับโฟลเดอร์หลัก
+    </p>
+    <h3>
+     3. อ่านข้อมูล USB ด้วย Python
+    </h3>
+    <p>
+     ตรวจชื่อพอร์ตของเครื่องก่อน แล้วแก้ PORT ในไฟล์
+     <code>
+      ai/serial_bridge.py
+     </code>
+     ให้ตรงกัน ปิด Serial Monitor เพื่อไม่ให้สองโปรแกรมแย่งพอร์ต
+    </p>
+    <pre><code>ls /dev/cu.*
+~/.platformio/penv/bin/python -c "import serial; print(serial.__version__)"</code></pre>
+    <pre><code>import serial
+import sys
+import json
+import time
+
+PORT = "/dev/cu.usbserial-GT4I3RM4"
+BAUD = 115200
+
+try:
+    with serial.Serial(PORT, BAUD, timeout=1) as ser:
+
+        print(
+            "USB Serial connected",
+            file=sys.stderr,
+            flush=True
+        )
+
+        time.sleep(2)
+        ser.reset_input_buffer()
+
+        while True:
+            line = ser.readline().decode(
+                "utf-8", errors="ignore"
+            ).strip()
+
+            if not line:
+                continue
+
+            try:
+                data = json.loads(line)
+
+                required = [
+                    "ax", "ay", "az",
+                    "gx", "gy", "gz", "seq"
+                ]
+
+                if all(k in data for k in required):
+                    print(
+                        json.dumps(data),
+                        flush=True
+                    )
+
+            except (ValueError, TypeError):
+                continue
+
+except KeyboardInterrupt:
+    pass
+
+except serial.SerialException as e:
+    print(f"Serial error: {e}", file=sys.stderr)
+    sys.exit(1)</code></pre>
+    <p>
+     ทดสอบว่า Python อ่าน JSON ได้จริงด้วยคำสั่งนี้ เมื่อเห็นข้อมูลต่อเนื่องให้กด Ctrl+C
+    </p>
+    <pre><code>~/.platformio/penv/bin/python -u ai/serial_bridge.py</code></pre>
+   </section>
+   <section id="mqtt">
+    <small>
+     LESSON 03
+    </small>
+    <h2>
+     ส่งข้อมูลผ่าน MQTT
+    </h2>
+    <p>
+     MQTT เป็นวิธีส่งข้อความระหว่างโปรแกรม โดยมี Broker ทำหน้าที่เหมือนศูนย์รับส่งข้อความ โปรแกรมที่ส่งเรียกว่า Publisher ส่วนโปรแกรมที่รอรับเรียกว่า Subscriber ทั้งสองฝ่ายต้องใช้ชื่อ Topic ตรงกัน
+    </p>
+    <div class="flow">
+     <b>
+      Python (Publisher)
+     </b>
+     <span>
+      →
+     </span>
+     <b>
+      HiveMQ (Broker)
+     </b>
+     <span>
+      →
+     </span>
+     <b>
+      Website (Subscriber)
+     </b>
+    </div>
+    <h3>
+     ระบบนี้ส่งอะไร?
+    </h3>
+    <ul>
+     <li>
+      <code>
+       cn466/woonwhy/motion/sensor
+      </code>
+      — ข้อมูลเซนเซอร์สำหรับกราฟ
+     </li>
+     <li>
+      <code>
+       cn466/woonwhy/motion/prediction
+      </code>
+      — ผลจำแนกสถานะและค่า confidence
+     </li>
+    </ul>
+    <p>
+     ตัวอย่างผลทำนาย:
+     <code>
+      {"label":"stationary","confidence":0.99}
+     </code>
+     หมายถึงโมเดลเลือกสถานะอยู่นิ่งด้วยคะแนนความมั่นใจ 99% ไม่ใช่ค่าความแม่นยำของโมเดลทั้งระบบ
+    </p>
+    <h3>
+     ตั้งค่า Broker
+    </h3>
+    <p>
+     ในไฟล์
+     <code>
+      ai/predict_usb.py
+     </code>
+     ส่วนนี้กำหนดเซิร์ฟเวอร์ พอร์ต และชื่อ Topic ตัวอย่าง ผู้เรียนควรเลือก Topic เฉพาะของตนเอง แล้วกรอกชื่อเดียวกันบน Dashboard
+    </p>
+    <pre><code>BROKER = "broker.hivemq.com"
+PORT = 1883
+TOPIC_BASE = "cn466/woonwhy/motion"</code></pre>
+    <p>
+     Python ส่งข้อความผ่าน TCP พอร์ต 1883 ส่วนเว็บรับข้อมูลผ่าน
+     <code>
+      wss://broker.hivemq.com:8884/mqtt
+     </code>
+     ซึ่งเป็น Secure WebSocket
+    </p>
+    <p>
+     ยังไม่ต้องรัน predict_usb.py ในตอนนี้ เพราะต้องมีโมเดลที่ฝึกแล้วจาก Lesson 04 ก่อน โค้ดเต็มและคำสั่งรันอยู่ใน Lesson 05
+    </p>
+    <p>
+     HiveMQ ที่ใช้เป็น Broker สาธารณะ ไม่เหมาะสำหรับข้อมูลส่วนตัวหรือรหัสผ่าน และไม่รับประกันว่าผู้ส่งเป็นอุปกรณ์ของเรา
+    </p>
+   </section>
+   <section id="training">
+    <small>
+     LESSON 04
+    </small>
+    <h2>
+     เก็บข้อมูลและฝึก Random Forest
+    </h2>
+    <p>
+     Machine Learning คือการให้คอมพิวเตอร์เรียนรู้จากตัวอย่าง แทนการเขียนกฎตายตัว เราจะเก็บตัวเลขจากบอร์ดพร้อมกำกับคำตอบ (label) เพื่อสอนให้โมเดลแยก 3 สถานะ
+    </p>
+    <ul>
+     <li>
+      <strong>
+       stationary:
+      </strong>
+      วางบอร์ดนิ่ง
+     </li>
+     <li>
+      <strong>
+       moving:
+      </strong>
+      ขยับบอร์ดตามปกติ
+     </li>
+     <li>
+      <strong>
+       shaking:
+      </strong>
+      เขย่าบอร์ดอย่างระมัดระวัง
+     </li>
+    </ul>
+    <h3>
+     1. เก็บข้อมูลจริง
+    </h3>
+    <p>
+     เก็บสถานะละ 5 รอบ รอบละประมาณ 15–20 วินาที จากโฟลเดอร์หลัก สร้างที่เก็บข้อมูลและเปิด Monitor (แก้ชื่อพอร์ตให้ตรงกับเครื่อง)
+    </p>
+    <pre><code>mkdir -p dataset/raw
+ls /dev/cu.*
+~/.platformio/penv/bin/pio device monitor --port /dev/cu.usbserial-GT4I3RM4 --baud 115200 --filter log2file</code></pre>
+    <p>
+     เมื่อเก็บรอบแรกเสร็จ กด Ctrl+C แล้วหาชื่อ log ที่เพิ่งสร้าง
+    </p>
+    <pre><code>find logs -name "*.log"</code></pre>
+    <p>
+     แทนชื่อไฟล์ log ในคำสั่งด้วยชื่อจริงของรอบนั้น คำสั่ง grep จะเลือกเฉพาะบรรทัด JSON และ wc จะนับจำนวนตัวอย่าง
+    </p>
+    <pre><code>grep '^{' logs/ชื่อไฟล์จริง.log &gt; dataset/raw/stationary_1.jsonl
+wc -l dataset/raw/stationary_1.jsonl</code></pre>
+    <p>
+     ทำซ้ำจนครบ 15 ไฟล์: stationary_1 ถึง stationary_5, moving_1 ถึง moving_5 และ shaking_1 ถึง shaking_5 ทุกไฟล์ลงท้าย .jsonl แต่ละรอบต้องมีข้อมูลต่อเนื่องอย่างน้อย 20 ตัวอย่าง ไม่ใช้ log เดิมซ้ำคนละสถานะ
+    </p>
+    <h3>
+     2. เตรียม Docker
+    </h3>
+    <p>
+     Docker ช่วยสร้างสภาพแวดล้อม Python ที่เหมือนกันโดยไม่ต้องติดตั้งไลบรารี AI ลงบนเครื่องโดยตรง สร้างไฟล์ตามชื่อและตำแหน่งต่อไปนี้
+    </p>
+    <h4>
+     ai/requirements.txt
+    </h4>
+    <p>
+     รายการไลบรารีสำหรับ MQTT, จัดการข้อมูล และ Machine Learning
+    </p>
+    <pre><code>paho-mqtt&gt;=2.1,&lt;3
+numpy&gt;=1.24,&lt;3
+pandas&gt;=2,&lt;3
+scikit-learn&gt;=1.4,&lt;2
+joblib&gt;=1.3,&lt;2</code></pre>
+    <h4>
+     .dockerignore
+    </h4>
+    <p>
+     ระบุไฟล์ที่ไม่จำเป็นหรือไม่ควรส่งเข้า Docker build
+    </p>
+    <pre><code>.git
+**/.pio
+**/.venv
+**/__pycache__
+**/secrets.h</code></pre>
+    <h4>
+     Dockerfile
+    </h4>
+    <p>
+     กำหนด Python และติดตั้งไลบรารี
+    </p>
+    <pre><code>FROM python:3.11-slim
+
+WORKDIR /app
+
+COPY ai/requirements.txt /tmp/requirements.txt
+
+RUN pip install --no-cache-dir -r /tmp/requirements.txt
+
+COPY . /app
+
+WORKDIR /app/ai
+
+CMD ["bash"]</code></pre>
+    <h4>
+     docker-compose.yml
+    </h4>
+    <p>
+     เชื่อมโฟลเดอร์ข้อมูลและโมเดลระหว่างเครื่องกับ container
+    </p>
+    <pre><code>services:
+  ai:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: aiot-motion-ai
+    working_dir: /app/ai
+    volumes:
+      - ./ai:/app/ai
+      - ./dataset:/app/dataset
+      - ./models:/app/models
+    stdin_open: true
+    tty: true
+    command: sleep infinity</code></pre>
+    <p>
+     เปิด Docker Desktop แล้วรันจากโฟลเดอร์หลัก
+    </p>
+    <pre><code>docker compose up -d --build</code></pre>
+    <h3>
+     3. เตรียมข้อมูลและฝึกโมเดล
+    </h3>
+    <p>
+     โมเดลไม่ได้ดูเพียงค่าจากเซนเซอร์ครั้งเดียว แต่รวมข้อมูล 20 ตัวอย่าง (ประมาณ 2 วินาที) แล้วคำนวณค่าเฉลี่ย ส่วนเบี่ยงเบนมาตรฐาน และพิสัยของทั้ง 6 แกน รวม 18 คุณลักษณะ (features)
+    </p>
+    <h4>
+     ai/common.py
+    </h4>
+    <p>
+     ฟังก์ชันร่วมสำหรับอ่าน JSON และคำนวณ features ส่วน connect ที่ใช้ Mosquitto เป็นโค้ดจากแนวทางเดิม ไม่ถูกเรียกใช้ในระบบ USB ปัจจุบัน
+    </p>
+    <pre><code>import json
+from pathlib import Path
+import numpy as np
+import paho.mqtt.client as mqtt
+ROOT = Path(__file__).resolve().parents[1]
+AXES = ['ax','ay','az','gx','gy','gz']
+LABELS = ['stationary','moving','shaking']
+WINDOW = 20
+FEATURES = [f'{axis}_{stat}' for axis in AXES for stat in ['mean','std','range']]
+def parse(payload):
+    d=json.loads(payload)
+    vals=np.array([float(d[k]) for k in AXES])
+    if not np.isfinite(vals).all(): raise ValueError('Invalid sensor')
+    return int(d['seq']), vals
+
+def features(rows):
+    a=np.asarray(rows)
+    return np.stack([a.mean(axis=0),a.std(axis=0),np.ptp(a,axis=0)],axis=1).ravel()
+
+def connect(topic, on_message):
+    if 'your-unique-id' in topic or not topic or '+' in topic or '#' in topic:
+        raise ValueError('Use a unique topic base')
+    c=mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
+    def on_connect(client, userdata, flags, reason_code, properties):
+        if reason_code == 0:
+            client.subscribe(topic+'/sensor'); print('MQTT connected', flush=True)
+        else: print('MQTT connection failed:',reason_code,flush=True)
+    c.on_connect=on_connect;c.on_message=on_message
+    c.connect('test.mosquitto.org',1883,60)
+    return c</code></pre>
+    <h4>
+     ai/prepare_dataset.py
+    </h4>
+    <p>
+     อ่านข้อมูลทั้ง 15 รอบและรวมเป็น motion.csv
+    </p>
+    <pre><code>import csv
+from common import ROOT, AXES, LABELS, WINDOW, parse
+
+raw_dir = ROOT / "dataset" / "raw"
+output = ROOT / "dataset" / "motion.csv"
+
+rows = []
+total = 0
+
+for label in LABELS:
+    for number in range(1, 6):
+        session = f"{label}_{number}"
+        path = raw_dir / f"{session}.jsonl"
+
+        if not path.exists():
+            raise SystemExit(f"Missing file: {path.name}")
+
+        samples = []
+        skipped = 0
+        run = 0
+        longest = 0
+        previous = None
+
+        with path.open() as f:
+            for line in f:
+                try:
+                    seq, values = parse(line)
+
+                    if previous is not None and seq == previous + 1:
+                        run += 1
+                    else:
+                        run = 1
+
+                    longest = max(longest, run)
+                    previous = seq
+
+                    samples.append([
+                        session,
+                        label,
+                        seq,
+                        *values.tolist()
+                    ])
+
+                except (ValueError, KeyError, TypeError):
+                    skipped += 1
+
+        if longest &lt; WINDOW:
+            raise SystemExit(
+                f"Not enough continuous samples: {path.name}"
+            )
+
+        rows.extend(samples)
+        total += len(samples)
+
+        print(
+            f"{session}: {len(samples)} samples, "
+            f"{skipped} skipped"
+        )
+
+with output.open("w", newline="") as f:
+    writer = csv.writer(f)
+    writer.writerow(["session", "label", "seq", *AXES])
+    writer.writerows(rows)
+
+print("----------------------------")
+print(f"Total samples: {total}")
+print("Total sessions: 15")
+print(f"Dataset saved: {output}")
+print("Dataset ready for training")</code></pre>
+    <h4>
+     ai/train_model.py
+    </h4>
+    <p>
+     แบ่งข้อมูลตามรอบเก็บข้อมูลเป็น Train 60% และ Test 40% ฝึก Random Forest จำนวน 100 ต้น และบันทึกโมเดลกับผลประเมิน
+    </p>
+    <pre><code>import pandas as pd
+import numpy as np
+import joblib
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import classification_report, confusion_matrix, accuracy_score
+from common import ROOT, AXES, LABELS, WINDOW, FEATURES, features
+
+def train():
+    data=pd.read_csv(ROOT/'dataset'/'motion.csv')
+    X=[];y=[];groups=[]
+    for session,g in data.groupby('session',sort=False):
+        if g.label.nunique()!=1: raise ValueError('Mixed labels in session')
+        # Break windows at packet gaps / resets.
+        for _,chunk in g.groupby(g.seq.diff().ne(1).cumsum(),sort=False):
+            for i in range(0,len(chunk)-WINDOW+1,WINDOW):
+                a=chunk.iloc[i:i+WINDOW][AXES].to_numpy(dtype=float)
+                if np.isfinite(a).all(): X.append(features(a));y.append(g.label.iloc[0]);groups.append(session)
+    sessions=pd.DataFrame({'group':groups,'label':y}).drop_duplicates()
+    if any((sessions.label==label).sum()&lt;5 for label in LABELS): raise ValueError('Collect at least 5 valid sessions per class')
+    train_ids,test_ids=train_test_split(sessions.group,test_size=.4,random_state=42,stratify=sessions.label)
+    X=np.asarray(X);y=np.asarray(y);groups=np.asarray(groups)
+    tr=np.isin(groups,train_ids);te=np.isin(groups,test_ids)
+    model=RandomForestClassifier(n_estimators=100,random_state=42,class_weight='balanced');model.fit(X[tr],y[tr]);pred=model.predict(X[te])
+    report=f'Accuracy: {accuracy_score(y[te],pred):.4f}\n'+classification_report(y[te],pred,labels=LABELS,zero_division=0)+'\nConfusion matrix (stationary, moving, shaking):\n'+str(confusion_matrix(y[te],pred,labels=LABELS))
+    print(report);(ROOT/'models').mkdir(exist_ok=True);(ROOT/'models'/'evaluation.txt').write_text(report);joblib.dump({'model':model,'features':FEATURES,'window':WINDOW},ROOT/'models'/'motion.joblib')
+if __name__=='__main__':train()</code></pre>
+    <p>
+     เมื่อสร้างไฟล์ครบแล้ว ให้รันคำสั่งต่อไปนี้จากโฟลเดอร์หลัก
+    </p>
+    <pre><code>docker compose exec ai python prepare_dataset.py
+docker compose exec ai python train_model.py
+cat models/evaluation.txt</code></pre>
+    <h3>
+     4. อ่านผลการทดสอบ
+    </h3>
+    <p>
+     จากการทดลองจริง โมเดลมี Accuracy 97.44% หรือทำนายถูก 38 จาก 39 หน้าต่างข้อมูลทดสอบ โดยแยกรอบเก็บข้อมูลระหว่าง Train และ Test
+    </p>
+    <ul>
+     <li>
+      อยู่นิ่ง: ถูก 13/13
+     </li>
+     <li>
+      เคลื่อนไหว: ถูก 13/13
+     </li>
+     <li>
+      สั่นแรง: ถูก 12/13 (ผิดเป็นเคลื่อนไหว 1 ครั้ง)
+     </li>
+    </ul>
+    <p>
+     ผลนี้วัดจากชุดข้อมูลของโปรเจกต์ ไม่รับประกันว่าจะได้ความแม่นยำเท่ากันกับบอร์ดหรือรูปแบบการเคลื่อนไหวใหม่ ดูรายงานเต็มได้ที่
+     <a href="models/evaluation.txt">
+      evaluation.txt
+     </a>
+    </p>
+   </section>
+   <section id="dashboard">
+    <small>
+     LESSON 05 / INTERACTIVE LAB
+    </small>
+    <h2>
+     Live Motion Dashboard
+    </h2>
+    <p>
+     หากยังไม่มีบอร์ด ให้กด Demo mode แล้วเลือก อยู่นิ่ง เคลื่อนไหว หรือ สั่นแรง เพื่อดูตัวอย่างกราฟและผลจำลอง ไม่ต้องติดตั้งโปรแกรมใด ๆ
+    </p>
+    <h3>
+     ทดลอง Dashboard
+    </h3>
+    <div class="panel">
+     <div class="toolbar">
+      <button id="demo">
+       Demo mode
+      </button>
+      <button class="secondary" id="live">
+       Connect live
+      </button>
+      <button class="secondary" id="stop">
+       Stop
+      </button>
+      <span id="status" role="status">
+       DEMO · ข้อมูลจำลอง
+      </span>
+     </div>
+     <p>
+      Topic ตัวอย่างที่กรอกไว้ตรงกับโปรเจกต์นี้ ผู้เรียนที่สร้างระบบของตนเองควรเปลี่ยน TOPIC_BASE และช่องด้านล่างให้ตรงกันและไม่ซ้ำกับผู้อื่น
+     </p>
+     <label for="topic">
+      MQTT topic base (ต้องตรงกับ TOPIC_BASE ใน Python)
+     </label>
+     <input autocomplete="off" id="topic" value="cn466/woonwhy/motion"/>
+     <div class="toolbar" id="demoControls">
+      <button data-motion="stationary">
+       อยู่นิ่ง
+      </button>
+      <button data-motion="moving">
+       เคลื่อนไหว
+      </button>
+      <button data-motion="shaking">
+       สั่นแรง
+      </button>
+     </div>
+     <div class="metrics">
+      <div>
+       X AXIS
+       <strong id="ax">
+        —
+       </strong>
+       m/s²
+      </div>
+      <div>
+       Y AXIS
+       <strong id="ay">
+        —
+       </strong>
+       m/s²
+      </div>
+      <div>
+       Z AXIS
+       <strong id="az">
+        —
+       </strong>
+       m/s²
+      </div>
+     </div>
+     <div class="chart">
+      <div class="legend">
+       ● X
+       <span>
+        ● Y
+       </span>
+       <i>
+        ● Z
+       </i>
+      </div>
+      <canvas aria-label="กราฟความเร่งสามแกน" height="240" id="graph" width="800">
+      </canvas>
+     </div>
+     <div class="prediction">
+      <small>
+       AI PREDICTION
+      </small>
+      <h3 id="prediction">
+       —
+      </h3>
+      <p id="confidence">
+       —
+      </p>
+      <progress id="bar" max="100" value="0">
+      </progress>
+     </div>
+     <p id="note">
+      Demo เป็นข้อมูลและผลจำลอง ไม่ได้รันโมเดลจริง
+     </p>
+    </div>
+    <details>
+     <summary>
+      คำถามทบทวน: Demo mode ต่างจาก Live อย่างไร?
+     </summary>
+     Demo ใช้ข้อมูลจำลองและผลจำลอง ส่วน Live รับข้อมูลเซนเซอร์และผล AI ที่ Python ส่งผ่าน MQTT จริง
+    </details>
+    <h3>
+     เปิดใช้งาน Live ด้วยบอร์ดจริง
+    </h3>
+    <p>
+     หลังฝึกโมเดลใน Lesson 04 แล้ว สร้างไฟล์
+     <code>
+      ai/predict_usb.py
+     </code>
+     ตามโค้ดด้านล่าง โปรแกรมจะรับ JSON จาก serial_bridge.py โหลดโมเดล Random Forest และส่งข้อมูลกับผลทำนายไปยัง HiveMQ
+    </p>
+    <pre><code>import sys
+import json
+import time
+import threading
+import uuid
+from collections import deque
+
+import joblib
+import paho.mqtt.client as mqtt
+
+from common import ROOT, WINDOW, FEATURES, features, parse
+
+# MQTT configuration
+BROKER = "broker.hivemq.com"
+PORT = 1883
+TOPIC_BASE = "cn466/woonwhy/motion"
+
+# Load trained model
+bundle = joblib.load(ROOT / "models" / "motion.joblib")
+model = bundle["model"]
+
+if bundle["features"] != FEATURES or bundle["window"] != WINDOW:
+    raise ValueError("Model schema mismatch; retrain")
+
+rows = deque(maxlen=WINDOW)
+last_seq = None
+last_time = 0
+
+# MQTT connection
+connected = threading.Event()
+
+def on_connect(client, userdata, flags, reason_code, properties):
+    if reason_code == 0:
+        connected.set()
+        print("MQTT connected successfully", flush=True)
+    else:
+        print(f"MQTT connection failed: {reason_code}", flush=True)
+
+def on_disconnect(client, userdata, flags, reason_code, properties):
+    connected.clear()
+    print("MQTT disconnected", flush=True)
+
+client = mqtt.Client(
+    mqtt.CallbackAPIVersion.VERSION2,
+    client_id="cn466-ai-" + uuid.uuid4().hex[:12]
+)
+
+client.on_connect = on_connect
+client.on_disconnect = on_disconnect
+
+client.connect(BROKER, PORT, 60)
+client.loop_start()
+
+try:
+    if not connected.wait(timeout=15):
+        raise RuntimeError("MQTT connection timeout")
+
+    print("================================", flush=True)
+    print("AI Motion Prediction - LIVE Mode", flush=True)
+    print("Random Forest model loaded", flush=True)
+    print("MQTT Topic: " + TOPIC_BASE, flush=True)
+    print("Waiting for sensor data...", flush=True)
+    print("================================", flush=True)
+
+    for line in sys.stdin:
+        try:
+            data = json.loads(line)
+            seq, vals = parse(line.strip())
+        except (ValueError, KeyError, TypeError):
+            continue
+
+        # Publish real sensor data to website
+        if connected.is_set():
+            client.publish(
+                TOPIC_BASE + "/sensor",
+                json.dumps(data),
+                qos=0
+            )
+
+        # Reset window if data is interrupted
+        now = time.monotonic()
+
+        if last_seq is not None and (
+            seq != last_seq + 1 or now - last_time &gt; 1
+        ):
+            rows.clear()
+
+        last_seq = seq
+        last_time = now
+        rows.append(vals)
+
+        # AI Prediction
+        if len(rows) == WINDOW:
+            probs = model.predict_proba(
+                [features(rows)]
+            )[0]
+
+            index = int(probs.argmax())
+            label = str(model.classes_[index])
+            confidence = float(probs[index])
+
+            result = {
+                "label": label,
+                "confidence": confidence
+            }
+
+            if connected.is_set():
+                info = client.publish(
+                    TOPIC_BASE + "/prediction",
+                    json.dumps(result),
+                    qos=0
+                )
+
+                status = (
+                    "MQTT queued"
+                    if info.rc == mqtt.MQTT_ERR_SUCCESS
+                    else "MQTT publish failed"
+                )
+            else:
+                status = "MQTT offline"
+
+            print(
+                f"Prediction: {label.upper():12s} | "
+                f"Confidence: {confidence * 100:.2f}% | "
+                f"{status}",
+                flush=True
+            )
+
+            rows.clear()
+
+except KeyboardInterrupt:
+    print("\nStopping AI Prediction", flush=True)
+
+finally:
+    client.disconnect()
+    client.loop_stop()</code></pre>
+    <ol>
+     <li>
+      เปิด Docker Desktop เสียบบอร์ดและปิด Serial Monitor
+     </li>
+     <li>
+      ตรวจ PORT ใน serial_bridge.py และ TOPIC_BASE ใน predict_usb.py
+     </li>
+     <li>
+      รันคำสั่งด้านล่างจากโฟลเดอร์หลัก แล้วเปิด Terminal ค้างไว้
+     </li>
+     <li>
+      กรอก Topic Base ใน Dashboard ด้านบน แล้วกด Connect live
+     </li>
+     <li>
+      ทดลองวางนิ่ง ขยับ และเขย่าบอร์ด สังเกตกราฟและเปรียบเทียบผลกับ Terminal
+     </li>
+    </ol>
+    <pre><code>docker compose up -d
+~/.platformio/penv/bin/python -u ai/serial_bridge.py \
+  | docker compose exec -T ai python -u predict_usb.py</code></pre>
+    <p>
+     หากขึ้น LIVE แต่ไม่มีข้อมูล ให้ตรวจว่า Python ยังรันอยู่และ Topic ตรงกัน หากขึ้น DISCONNECTED ให้ตรวจอินเทอร์เน็ตและการเชื่อมต่อ Broker กด Stop เพื่อหยุดรับข้อมูลบนเว็บ หรือ Ctrl+C เพื่อหยุดโปรแกรมใน Terminal
+    </p>
+   </section>
+   <section id="source">
+    <small>
+     LESSON 06
+    </small>
+    <h2>
+     Source code &amp; เอกสาร
+    </h2>
+    <p>
+     รวมไฟล์ต้นฉบับและเอกสารสำหรับผู้ที่ต้องการศึกษาหรือแก้ไขเพิ่มเติม โค้ดที่จำเป็นต่อการทดลองมีอยู่ในบทเรียนแล้ว
+    </p>
+    <div class="links">
+     <a href="README.md">
+      คู่มือติดตั้ง README ↗
+     </a>
+     <a href="firmware/src/main.cpp">
+      Cucumber firmware (USB) ↗
+     </a>
+     <a href="firmware/platformio.ini">
+      PlatformIO config ↗
+     </a>
+     <a href="Dockerfile">
+      Dockerfile ↗
+     </a>
+     <a href="docker-compose.yml">
+      Docker Compose ↗
+     </a>
+     <a href="ai/prepare_dataset.py">
+      แปลง Dataset ↗
+     </a>
+     <a href="ai/serial_bridge.py">
+      USB Serial bridge ↗
+     </a>
+     <a href="ai/common.py">
+      ฟังก์ชันกลาง AI ↗
+     </a>
+     <a href="ai/requirements.txt">
+      Python dependencies ↗
+     </a>
+     <a href="script.js">
+      Dashboard JavaScript ↗
+     </a>
+     <a href="style.css">
+      CSS ↗
+     </a>
+     <a href="ai/train_model.py">
+      Train model ↗
+     </a>
+     <a href="ai/predict_usb.py">
+      Live prediction ↗
+     </a>
+     <a href="dataset/README.md">
+      ข้อมูล Dataset ↗
+     </a>
+     <a href="models/README.md">
+      รายละเอียดโมเดล ↗
+     </a>
+     <a href="models/evaluation.txt">
+      ผลประเมิน AI ↗
+     </a>
+     <a href="docs/ai-development.md">
+      บันทึกการใช้ AI ↗
+     </a>
+     <a href="docs/demo-checklist.md">
+      คู่มือทดสอบและอัดคลิป ↗
+     </a>
+    </div>
+   </section>
+   <section id="review">
+    <small>
+     LESSON 07
+    </small>
+    <h2>
+     การพัฒนาและตรวจงานกับ AI
+    </h2>
+    <p>
+     เริ่มจากวิเคราะห์โจทย์กับ ChatGPT เลือกหัวข้อ ออกแบบเว็บไซต์และระบบ ให้ AI ช่วยเขียนโค้ด จากนั้นผู้พัฒนาทดลองจริง ตรวจผลและส่งข้อความผิดพลาดกลับไปให้ AI ช่วยวิเคราะห์
+    </p>
+    <ol>
+     <li>
+      Build และ Upload Firmware สำเร็จ ตรวจข้อมูล MPU6050 ผ่าน Serial Monitor
+     </li>
+     <li>
+      เมื่อ Wi-Fi และ MQTT จากบอร์ดมีปัญหา เปลี่ยนเป็น USB Serial และให้ PC เป็น gateway
+     </li>
+     <li>
+      ใช้ Docker เพื่อลดการติดตั้ง libraries บนเครื่อง เมื่อเก็บข้อมูลได้ 0 บรรทัด เปลี่ยนมาใช้ PlatformIO log2file
+     </li>
+     <li>
+      แปลง Dataset และฝึก Random Forest จากข้อมูลจริง เมื่อ PlatformIO ส่งข้อมูลผ่าน pipe ไม่ได้ ใช้ PySerial ที่มีอยู่ใน PlatformIO ผ่าน serial_bridge.py
+     </li>
+     <li>
+      เมื่อ Mosquitto ไม่เชื่อมต่อ เปรียบเทียบกับ HiveMQ แล้วเปลี่ยน Broker ทั้ง Python และเว็บ ตรวจ GitHub Pages และทดลอง Live Dashboard
+     </li>
+    </ol>
+    <p>
+     บันทึก Prompt ปัญหา วิธีแก้ และผลการทดลองใน
+     <a href="docs/ai-development.md">
+      AI development log
+     </a>
+     ผล Live Prediction แสดงว่าระบบประมวลผลข้อมูลจริงได้ทั้งสามประเภท แต่ความถูกต้องต้องพิจารณาจากผลทดสอบที่มี label จริง
+    </p>
+    <h3>
+     เอกสารอ้างอิง
+    </h3>
+    <p>
+     <a href="https://vsupacha.github.io/aiot-for-beginners/">
+      ตัวอย่างที่อาจารย์กำหนด
+     </a>
+     ·
+     <a href="https://www.youtube.com/watch?v=xpljYsIEYEk">
+      คลิปตัวอย่าง
+     </a>
+     ·
+     <a href="https://www.hivemq.com/mqtt/public-mqtt-broker/">
+      HiveMQ
+     </a>
+     ·
+     <a href="https://scikit-learn.org/stable/modules/ensemble.html#forest">
+      Scikit-learn
+     </a>
+     ·
+     <a href="https://docs.platformio.org/">
+      PlatformIO
+     </a>
+     ·
+     <a href="https://docs.docker.com/compose/">
+      Docker Compose
+     </a>
+    </p>
+   </section>
+   <footer>
+    CN466 / AIoT Smart Motion Detection · Educational project
+   </footer>
+  </main>
+ </body>
+</html>
